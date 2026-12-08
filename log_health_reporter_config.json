@@ -1,0 +1,36 @@
+{
+  "interval_hours": 6,
+  "run_immediately": true,
+  "provider": "openai",
+  "use_gemini_polish": false,
+  "gemini_model": "gemini-3.8-flash",
+
+  "production_api_url": "http://127.0.0.1:8800",
+  "production_api_key": "env:PRODUCTION_API_KEY",
+
+  "projects_json_path": null,
+  "projects": {},
+  "logs_by_project": {},
+
+  "period": {
+    "log_since_minutes": 1440,
+    "errors_since_hours": 24
+  },
+
+  "report": {
+    "output_dir": "./log_health_reports",
+    "title": "Log Health Report",
+    "keep_last": 20
+  },
+
+  "email": {
+    "to": ["env:REPORT_EMAIL_TO"],
+    "cc": [],
+    "bcc": ["env:REPORT_EMAIL_BCC"],
+    "subject_template": "[Log Health] {date} — {overall_status} — {count} project(s)"
+  },
+
+  "state_file": "./log_health_state.json",
+  "log_file": "./log_health_reporter.log",
+  "agent_identity": "Maintenance Agent"
+}

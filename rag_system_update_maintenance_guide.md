@@ -1,6 +1,6 @@
 # RAG System Update & Maintenance Guide
 
-Pratish can update the RAG system without retraining the underlying OpenAI or Gemini model. For your current architecture, he should update the knowledge base and rebuild the vector index first.
+You can update the RAG system without retraining the underlying OpenAI or Gemini model. For your current architecture, you should update the knowledge base and rebuild the vector index first.
 
 > **Think of RAG as a librarian:** The language model is the person answering questions, while the vector database is the library. When the library gets new books, you update the index—you don't retrain the librarian.
 
@@ -24,7 +24,7 @@ Your existing system relies on the following components:
 
 ---
 
-## 2. How Pratish Should Update It
+## 2. How to Update It
 
 1. **Collect new examples**
    * Gather new emails, confirmed classifications, resolved incidents, and approved technical documentation.
@@ -78,9 +78,9 @@ Do not mix raw server logs into your existing email-classification collection. I
 
 ---
 
-## 4. What Pratish Should Run
+## 4. What to Run
 
-On his PC, the workflow should look like this:
+On your PC, the workflow should look like this:
 
 ```powershell
 # Activate the project environment
@@ -128,7 +128,7 @@ This provides versioned knowledge bases and prevents a bad batch of examples fro
 
 ## Next Step: Build `rag_maintenance.py`
 
-Have Pratish build a `rag_maintenance.py` module that automates the lifecycle:
+Build a `rag_maintenance.py` module that automates the lifecycle:
 
 1. **Ingest** new approved documents and resolved incidents.
 2. **Detect duplicates** prior to embedding.

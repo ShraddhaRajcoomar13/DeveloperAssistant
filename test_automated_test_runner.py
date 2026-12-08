@@ -1,6 +1,7 @@
 
 import tempfile
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from automated_test_runner import run_tests
 
@@ -108,6 +109,38 @@ def test_slow():
             print("Correctly rejected:", error)
 
         print("\nALL TESTS PASSED")
+
+
+def _fake_process(returncode, stdout="", stderr=""):
+    process = MagicMock()
+    process.returncode = returncode
+    process.stdout = stdout
+    process.stderr = stderr
+    return process
+
+
+def test_no_tests_collected_is_passing(tmp_path):
+    with patch(
+        "automated_test_runner.subprocess.run",
+        return_value=_fake_process(5, stdout="no tests ran in 0.01s"),
+    ):
+        result = run_tests(tmp_path)
+
+    assert result["status"] == "passed"
+    assert result["no_tests"] is True
+    assert result["return_code"] == 5
+
+
+def test_real_failure_still_fails(tmp_path):
+    with patch(
+        "automated_test_runner.subprocess.run",
+        return_value=_fake_process(1, stdout="1 failed"),
+    ):
+        result = run_tests(tmp_path)
+
+    assert result["status"] == "failed"
+    assert result["no_tests"] is False
+    assert result["failure_details"]
 
 
 if __name__ == "__main__":

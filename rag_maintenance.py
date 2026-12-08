@@ -26,11 +26,15 @@ class RAGMaintenanceManager:
         chroma_dir: Path = Path("embeddings/chroma_db"),
         backup_root: Path = Path("backups/chroma_db"),
         state_file: Path = Path("rag_maintenance_state.json"),
+        scripts_dir: Path | None = Path("rag_prep"),
     ):
         self.base_dir = base_dir.resolve()
         self.chroma_dir = (self.base_dir / chroma_dir).resolve()
         self.backup_root = (self.base_dir / backup_root).resolve()
         self.state_file = (self.base_dir / state_file).resolve()
+        self.scripts_dir = (
+            (self.base_dir / scripts_dir).resolve() if scripts_dir else None
+        )
         self.backup_root.mkdir(parents=True, exist_ok=True)
         self.state = self._load_state()
 
@@ -126,10 +130,28 @@ class RAGMaintenanceManager:
         logger.info("Backed up ChromaDB to %s", backup_path)
         return backup_path
 
+    def _resolve_script(self, script_name: str) -> Path:
+        """Find a pipeline script in `base_dir`, then in `scripts_dir`.
+
+        The scripts live in `rag_prep/`, but `cwd` stays at `base_dir` so
+        their relative imports and data paths keep working.
+        """
+        script = Path(script_name)
+        candidates = [self.base_dir / script]
+        if not script.is_absolute() and self.scripts_dir is not None:
+            candidates.append(self.scripts_dir / script)
+
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+
+        searched = ", ".join(str(c.parent) for c in candidates)
+        raise FileNotFoundError(
+            f"Script not found: {script_name} (looked in {searched})"
+        )
+
     def _run_script(self, script_name: str, extra_args: list[str] | None = None) -> str:
-        script_path = self.base_dir / script_name
-        if not script_path.exists():
-            raise FileNotFoundError(f"Script not found: {script_path}")
+        script_path = self._resolve_script(script_name)
 
         cmd = [sys.executable, str(script_path)] + (extra_args or [])
         logger.info("Running: %s", " ".join(cmd))
@@ -254,12 +276,21 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Optional release or rollback notes recorded in state history.",
     )
+    parser.add_argument(
+        "--scripts-dir",
+        type=Path,
+        default=Path("rag_prep"),
+        help=(
+            "Directory containing the pipeline scripts, relative to the project "
+            "root (default: rag_prep)."
+        ),
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    manager = RAGMaintenanceManager()
+    manager = RAGMaintenanceManager(scripts_dir=args.scripts_dir)
 
     if args.new_records is not None:
         manager.ingest_and_deduplicate(args.new_records, args.target_jsonl)

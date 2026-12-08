@@ -1,0 +1,224 @@
+id,actual,retrieved_categories,retrieved_emails,openai_prediction,openai_latency,openai_input_tokens,openai_output_tokens,gemini_prediction,gemini_latency,gemini_input_tokens,gemini_output_tokens
+test_001,ETL_Job_Failure,"ETL_File_Data_Issue,ETL_Job_Failure,ETL_Job_Failure","Subject: Negative stock quantities appearing after warehouse CSV upload
+
+Hi, Pinetown uploaded their cycle count CSV this morning and now 85 SKUs are showing negative stock on hand in Power BI. Can you check what went wrong with the file?
+
+User02 || Subject: ETL Job warning: 0 rows extracted from Syspro_Sales
+
+Hi, the nightly ETL shows 'Succeeded' in green, so no alert fired, EXCEPT all sales dashboards for yesterday show R0.00! Looks like the extract query returned 0 rows.
+
+User06 || Subject: SSIS Package 'Sync_Sage_To_Portal' hung for 6 hours
+
+Morning, customers are calling saying stock on hand on the B2B website hasn't updated since yesterday afternoon. Checked SQL Agent and 'Sync_Sage_To_Portal' has been stuck in 'Executing' state since 01:00am. Looks like a table lock on InvNum.
+
+User05",ETL_Job_Failure,3.927,596,11,ETL_Job_Failure,21.877,557,10
+test_002,Excel_Connection_Broken,"ETL_Job_Failure,ETL_Job_Failure,Excel_Connection_Broken","Subject: SSIS Flat File import failed: Delimiter not found
+
+Job 'Import_Bank_Statements_FNB' failed.
+Error: Data conversion failed. The data conversion for column 'Description' returned status value 4 and status text 'Text was truncated or one or more characters had no match in the target code page.' || Subject: ETL Failure: Arithmetic overflow error converting numeric to data type numeric(10,2)
+
+Job 'Load_Supplier_Orders' failed at 03:05.
+Message: Arithmetic overflow error converting numeric to data type numeric(10,2) in stored procedure usp_Transform_PO_Lines. || Subject: MacBook Excel user cannot refresh SQL report
+
+Hi, our new marketing consultant uses a MacBook and when she opens the Retail_Sellout_Dashboard.xlsx it says 'Microsoft Excel cannot find the required ODBC driver'. Is there a way to make the connection work on Mac or should she use Power BI web?
+
+User10",Excel_Connection_Broken,2.087,613,10,Excel_Connection_Broken,43.988,570,9
+test_003,Meeting_Requirements,"App_Logic_Change,ETL_File_Data_Issue,App_Logic_Change","Subject: Allow reps to download pre-filtered customer price list PDF
+
+Hi, when reps visit independent stores without signal, they want a button in the portal to generate a PDF price list showing that specific customer's contract tier pricing. Can we extend our PDF generator endpoint?
+
+User08 || Subject: Unapproved discount column picked up from rep Excel sheet
+
+Hi, a rep added a personal notes column in Column N of the rebate upload sheet with numbers in it, and the ETL shifted and read Column N as the extra discount %!
+
+User01 || Subject: Add webhook alert to Microsoft Teams when high-value order (>R100k) lands
+
+Hi, Sales Management loves celebrating big wins! Can we add a small hook in the order ingestion service so whenever an order over R100,000 excl VAT comes in, it posts a card to the `#sales-wins` Teams channel with customer name, branch, and value?
+
+User09",Meeting_Requirements,2.507,604,8,Meeting_Requirements,26.589,560,7
+test_004,Colleague_Data_Dev_Support,"Meeting_Requirements,App_Logic_Change,Meeting_Requirements","Subject: Scoping: EDI integration with new retail chain (RetailerG)
+
+Hi, good news—we've been listed as a national supplier for RetailerG Warehouse! They require EDI orders, ASNs, and electronic invoices. Can we have a kickoff meeting tomorrow at 2pm with IT, Supply Chain, and you to plan the mapping and ETL?
+
+User11 || Subject: Add minimum order quantity (MOQ) step validation on promo items
+
+Hi, some fastener boxes must be ordered in multiples of 10 (e.g. 10, 20, 30), but buyers are typing 13 into the quantity box on the portal. Can you enforce `Qty % PackSize == 0` on the frontend and API?
+
+User03 || Subject: Urgent scope: Emergency promo pricing logic for Black Friday
+
+Hi, marketing just approved a 'Buy 10 cases, get 1 free + extra 5% settlement discount' promo for next week, and our current ERP pricing matrix can't handle mixed-SKU basket deals. Can we meet at 1pm today to see if we can build a custom calc or portal rule?
+
+User03",Colleague_Data_Dev_Support,2.031,648,12,Colleague_Data_Dev_Support,58.523,610,12
+test_005,ETL_Job_Failure,"ETL_Job_Failure,ETL_Job_Failure,DB_Delete_Request","Subject: Dataflow refresh failed: Expression.Error: The key didn't match any rows in the table
+
+Power BI Dataflow 'Dim_Customers_Clean' failed at 05:30. Looks like a worksheet name changed in one of the SharePoint mapping files.
+
+User13 || Subject: Disk space error during DW index rebuild job
+
+SQL Agent Alert: 'Weekly_Maintenance_IndexRebuild' failed on DB 'BI_DW'.
+Error 1105: Could not allocate space for object 'dbo.SORT temporary run storage' in database 'tempdb' because the 'PRIMARY' filegroup is full. || Subject: Delete duplicate loyalty points accrual - Oct
+
+Hi, noticed the B2B Rewards job ran twice on the 1st of the month. Customers got double points on invoice #INV-77310 through #INV-77590. Can you strip out the duplicate entries from LoyaltyLedger?
+
+Thx,
+User14",ETL_Job_Failure,2.181,639,11,ETL_Job_Failure,31.265,622,10
+test_006,ETL_File_Data_Issue,"ETL_File_Data_Issue,ETL_File_Data_Issue,ETL_File_Data_Issue","Subject: Leading zeros stripped from EAN/barcode numbers in price file
+
+Hey, someone opened the supplier barcode update CSV in Excel, saved it, and uploaded it—now all EAN-13 barcodes starting with '0' are 12 digits (or scientific notation 6.009E+12) and barcode scanning in the warehouse is failing!
+
+User12 || Subject: Comma decimal separator (12,50 vs 12.50) broke freight weight upload
+
+Hi, the European courier rate card uses commas for decimals (e.g., 14,50 kg) and the ETL ignored the comma and read it as 1450 kg! Freight estimates are 100x too high.
+
+User12 || Subject: Store codes don't match - Builder's Trade upload mapped to 'Unknown'
+
+Hi, we uploaded the new store-level sales file from RetailerG, and 35% of the revenue is sitting under 'Unknown Branch' in Power BI. Looks like they used their 4-digit store number instead of the 6-digit GLN code.
+
+User03",ETL_File_Data_Issue,2.432,646,11,ETL_File_Data_Issue,58.767,632,12
+test_007,Meeting_Requirements,"Colleague_Data_Dev_Support,Meeting_Requirements,Meeting_Requirements","Subject: Ad-hoc pull: Top 50 customers in KZN by YTD growth
+
+Hi,
+
+I'm flying down to Durban tomorrow morning to meet regional key accounts. Could you pull a quick Excel export of our top 50 KwaZulu-Natal customers ranked by 2026 YTD revenue vs 2025 same period, showing GP% and primary category?
+
+Thanks so much,
+User06 || Subject: Planning session: Power BI Licensing & Workspace cleanup
+
+Hi, we have 15 people asking for Power BI Pro licenses and half the workspaces have old 'Copy of Final_v2' reports. Can we sit down for 30 mins this week to sort out governance and license allocation?
+
+User05 || Subject: 2027 Budget & Forecasting model requirements
+
+Hi, finance is starting the 2027 budget cycle early next month. Last year's Excel consolidation broke twice. Can we meet on Wednesday to discuss building a structured SQL-backed budget input template or Power BI write-back solution?
+
+User04",Meeting_Requirements,2.196,635,8,Meeting_Requirements,44.217,606,7
+test_008,App_Logic_Change,"ETL_File_Data_Issue,Colleague_Data_Dev_Support,ETL_File_Data_Issue","Subject: Missing VAT exclusions in imported promo rebate sheet
+
+Hi, the trade marketing coordinator uploaded the Q4 promo allowances including 15% VAT, whereas the BI margin model expects excl VAT. Now our net margin is understated by 15% across all promo lines!
+
+User04 || Subject: Verify why GL Account 4100-02 in BI doesn't match Sage Trial Balance
+
+Hi, during month-end recon I noticed 'Hardware Sales - Inland' (GL 4100-02) in Power BI is R18,450 higher than the Sage Evolution Trial Balance for November. Could a journal entry in Sage not have pulled through to the DW?
+
+User14 || Subject: Why is our GP% on Cape Town showing 94% today?!
+
+Hi,
+
+Urgent! Look at the Daily Margin dashboard—Montague Gardens branch GP jumped from 24% to 94% overnight! I suspect the landed cost upload file from FreightForwarders had prices in cents instead of Rands or missing exchange rate conversion. Can you check the last file ingested?
+
+User06",App_Logic_Change,2.181,634,10,App_Logic_Change,11.161,604,9
+test_009,Junior_Mentorship,"Meeting_Requirements,Meeting_Requirements,Junior_Mentorship","Subject: Scoping: EDI integration with new retail chain (RetailerG)
+
+Hi, good news—we've been listed as a national supplier for RetailerG Warehouse! They require EDI orders, ASNs, and electronic invoices. Can we have a kickoff meeting tomorrow at 2pm with IT, Supply Chain, and you to plan the mapping and ETL?
+
+User11 || Subject: Sync on CRM pipeline vs ERP actuals integration
+
+Hi, sales reps log quotes in HubSpot/CRM, and orders happen in Syspro, but the two don't talk to each other. Management wants a quote-to-order conversion report. Let's schedule 30 mins to look at how we match quote numbers.
+
+User09 || Subject: Should I use a stored proc or Python for the new supplier API?
+
+Morning! For the new courier tracking integration (REST API returning paginated JSON), I was thinking of doing it in Python and writing to SQL via SQLAlchemy, but I saw some older jobs use SSIS. As someone still learning the ropes here, what's our preferred pattern and how should I handle API rate limits?
+
+Cheers,
+User13",Junior_Mentorship,2.085,619,9,Junior_Mentorship,43.436,582,8
+test_010,Excel_Connection_Broken,"Excel_Connection_Broken,Excel_Connection_Broken,Excel_Connection_Broken","Subject: Excel query failing after column added to Sage table
+
+Hey, IT ran a Sage Evolution patch last night and now my Purchase_Order_LeadTimes.xlsx fails with 'Invalid column name UserField04'. Can you check the query in the spreadsheet?
+
+User12 || Subject: MacBook Excel user cannot refresh SQL report
+
+Hi, our new marketing consultant uses a MacBook and when she opens the Retail_Sellout_Dashboard.xlsx it says 'Microsoft Excel cannot find the required ODBC driver'. Is there a way to make the connection work on Mac or should she use Power BI web?
+
+User10 || Subject: Authentication prompt loop on Excel Power Query
+
+Hi, I changed my Windows password this morning as forced by policy, and now Executive_Margin.xlsx keeps popping up 'We couldn't authenticate with the credentials provided' even when I type my new password.
+
+User06",Excel_Connection_Broken,2.248,586,10,Excel_Connection_Broken,33.279,548,9
+test_011,Excel_Connection_Broken,"DB_Delete_Request,Excel_Connection_Broken,ETL_File_Data_Issue","Subject: Accidentally imported October price list into November table
+
+Hi,
+
+I ran the price upload tool but selected 2026-11 instead of 2026-10. Now all our Gauteng independent hardware clients are seeing last month's pricing for November promos. Please delete everything in tbl_CustomerPricing where EffectiveDate = '2026-11-01'.
+
+Thanks,
+User07 || Subject: Excel query failing after column added to Sage table
+
+Hey, IT ran a Sage Evolution patch last night and now my Purchase_Order_LeadTimes.xlsx fails with 'Invalid column name UserField04'. Can you check the query in the spreadsheet?
+
+User12 || Subject: Date format mm/dd vs dd/mm messed up November sales forecast!
+
+Hi, the sales reps submitted their regional forecast spreadsheets yesterday and now 01/12/2026 (1 Dec) is showing up in January 2026 (12 Jan) on the BI board! Classic US vs SA date format issue in the upload template. Can we fix the ingested data and lock the template?
+
+User08",Excel_Connection_Broken,2.202,614,10,Excel_Connection_Broken,34.478,592,9
+test_012,Meeting_Requirements,"Meeting_Requirements,Meeting_Requirements,DB_Delete_Request","Subject: Urgent scope: Emergency promo pricing logic for Black Friday
+
+Hi, marketing just approved a 'Buy 10 cases, get 1 free + extra 5% settlement discount' promo for next week, and our current ERP pricing matrix can't handle mixed-SKU basket deals. Can we meet at 1pm today to see if we can build a custom calc or portal rule?
+
+User03 || Subject: 15-min chat about slow load times on B2B portal
+
+Hey, customers are complaining that searching for SKUs on the B2B portal takes 8-10 seconds during peak morning hours (8am-10am). Can we hop on a quick call today to see if it's the SQL search proc or the web server?
+
+User05 || Subject: Delete test orders from live DB pls
+
+Morning, User06 tested the new B2B portal integration yesterday afternoon using RetailerA account 10045 and put through 6 dummy orders (SO-99101 to SO-99106). Warehouse is about to pick them! Please wipe those 6 rows from SalesOrders and SalesOrderLines ASAP.
+
+Cheers,
+User11",Meeting_Requirements,2.074,644,8,Meeting_Requirements,18.271,616,7
+test_013,Meeting_Requirements,"Meeting_Requirements,Meeting_Requirements,Meeting_Requirements","Subject: Urgent scope: Emergency promo pricing logic for Black Friday
+
+Hi, marketing just approved a 'Buy 10 cases, get 1 free + extra 5% settlement discount' promo for next week, and our current ERP pricing matrix can't handle mixed-SKU basket deals. Can we meet at 1pm today to see if we can build a custom calc or portal rule?
+
+User03 || Subject: Planning session: Power BI Licensing & Workspace cleanup
+
+Hi, we have 15 people asking for Power BI Pro licenses and half the workspaces have old 'Copy of Final_v2' reports. Can we sit down for 30 mins this week to sort out governance and license allocation?
+
+User05 || Subject: Meeting: Automating SARS VAT201 recon report
+
+Hi, every second month User04 and I spend two days reconciling zero-rated vs standard-rated (15%) VAT items between Sage and the BI warehouse. Can we book an hour next week to automate an exception report?
+
+User14",Meeting_Requirements,1.951,611,8,Meeting_Requirements,7.301,566,13
+test_014,Meeting_Requirements,"Meeting_Requirements,Meeting_Requirements,Meeting_Requirements","Subject: Discovery meeting: Delivery Route & Fuel Cost Analytics
+
+Hi, diesel costs are killing our margins on small deliveries into Johannesburg CBD and Soweto. Fleet management wants a report comparing delivery drop value vs fuel & toll cost per route. When do you have 30 mins to look at the Tracker and ERP data together?
+
+User02 || Subject: Sync on CRM pipeline vs ERP actuals integration
+
+Hi, sales reps log quotes in HubSpot/CRM, and orders happen in Syspro, but the two don't talk to each other. Management wants a quote-to-order conversion report. Let's schedule 30 mins to look at how we match quote numbers.
+
+User09 || Subject: 15-min chat about slow load times on B2B portal
+
+Hey, customers are complaining that searching for SKUs on the B2B portal takes 8-10 seconds during peak morning hours (8am-10am). Can we hop on a quick call today to see if it's the SQL search proc or the web server?
+
+User05",Meeting_Requirements,2.031,607,8,Meeting_Requirements,46.916,572,7
+test_015,General_Tech_Support,"Colleague_Data_Dev_Support,Excel_Connection_Broken,ETL_Job_Failure","Subject: Ad-hoc pull: Top 50 customers in KZN by YTD growth
+
+Hi,
+
+I'm flying down to Durban tomorrow morning to meet regional key accounts. Could you pull a quick Excel export of our top 50 KwaZulu-Natal customers ranked by 2026 YTD revenue vs 2025 same period, showing GP% and primary category?
+
+Thanks so much,
+User06 || Subject: MacBook Excel user cannot refresh SQL report
+
+Hi, our new marketing consultant uses a MacBook and when she opens the Retail_Sellout_Dashboard.xlsx it says 'Microsoft Excel cannot find the required ODBC driver'. Is there a way to make the connection work on Mac or should she use Power BI web?
+
+User10 || Subject: Power BI Scheduled Refresh Failed - Daily Sales Workspace
+
+Hi, got an automated email from Microsoft saying the 06:00 refresh for 'National_Sales_Executive' failed: 'DM_GWPipeline_Gateway_TimeoutError: The on-premises data gateway was unreachable.' Probably because of the power dip in Isando at 5:45am when the generator kicked in. Can you kick off a manual refresh and verify?
+
+User06",General_Tech_Support,2.113,639,10,General_Tech_Support,44.209,606,9
+test_016,DB_Delete_Request,"DB_Delete_Request,DB_Delete_Request,App_Logic_Change","Subject: Accidentally imported October price list into November table
+
+Hi,
+
+I ran the price upload tool but selected 2026-11 instead of 2026-10. Now all our Gauteng independent hardware clients are seeing last month's pricing for November promos. Please delete everything in tbl_CustomerPricing where EffectiveDate = '2026-11-01'.
+
+Thanks,
+User07 || Subject: Can we clear out the staging table for StockTake?
+
+Hey, the handheld scanners in Montague Gardens synced twice during Saturday's stock count and now the variance report is completely messed up. Can you truncate stg_StockCount_CPT so we can re-upload the CSV from the floor?
+
+Shot,
+User02 || Subject: Update commission script to exclude inter-company transfers
+
+Hi, we noticed the sales commission stored procedure (`usp_Calc_Rep_Commission`) is accidentally crediting the Isando house account for inter-company stock sales to our Namibia subsidiary (`CUST-NAM-01`). Can you add an exclusion filter for `CustomerGroup = 'INTERCO'`?
+
+User04",DB_Delete_Request,2.143,617,8,DB_Delete_Request,19.121,590,9

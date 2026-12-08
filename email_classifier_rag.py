@@ -224,3 +224,24 @@ def classify_with_gemini(email, examples=None, use_rag=True):
             usage.candidates_token_count if usage else None
         )
     }
+
+
+# ---------------------------------------
+# Provider dispatch
+# ---------------------------------------
+
+def classify_email(email, examples=None, use_rag=True, provider="openai"):
+    """Classify with the requested provider (`openai` or `gemini`)."""
+    provider = (provider or "openai").strip().lower()
+
+    if provider == "openai":
+        return classify_with_openai(
+            email, examples=examples, use_rag=use_rag
+        )
+
+    if provider == "gemini":
+        return classify_with_gemini(
+            email, examples=examples, use_rag=use_rag
+        )
+
+    raise ValueError(f"Unsupported provider: {provider}")

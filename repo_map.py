@@ -106,7 +106,11 @@ def build_repo_map(root: str = ".", output_file: str = "REPO_MAP.md") -> None:
     modules = []
 
     for path in sorted(root_path.rglob("*.py")):
-        if any(part in SKIP_DIRS for part in path.parts):
+        try:
+            relative_parts = path.relative_to(root_path).parts
+        except ValueError:
+            continue
+        if any(part in SKIP_DIRS for part in relative_parts):
             continue
         rel_path = path.relative_to(root_path).as_posix()
         try:

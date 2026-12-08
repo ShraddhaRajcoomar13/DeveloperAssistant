@@ -1,0 +1,17 @@
+id,actual,openai_prediction,openai_latency,gemini_prediction,gemini_latency
+test_001,ETL_Job_Failure,ETL_Job_Failure,5.656,ETL_Job_Failure,2.914
+test_002,Excel_Connection_Broken,Excel_Connection_Broken,2.066,Excel_Connection_Broken,54.259
+test_003,Meeting_Requirements,Meeting_Requirements,2.222,Meeting_Requirements,4.071
+test_004,Colleague_Data_Dev_Support,General_Tech_Support,2.036,Colleague_Data_Dev_Support,11.064
+test_005,ETL_Job_Failure,ETL_Job_Failure,2.009,ETL_Job_Failure,49.917
+test_006,ETL_File_Data_Issue,ETL_File_Data_Issue,2.498,ETL_File_Data_Issue,14.478
+test_007,Meeting_Requirements,Meeting_Requirements,1.936,Meeting_Requirements,6.325
+test_008,App_Logic_Change,App_Logic_Change,2.013,App_Logic_Change,18.186
+test_009,Junior_Mentorship,Colleague_Data_Dev_Support,2.444,Colleague_Data_Dev_Support,27.189
+test_010,Excel_Connection_Broken,Excel_Connection_Broken,2.092,Excel_Connection_Broken,46.55
+test_011,Excel_Connection_Broken,Excel_Connection_Broken,2.193,Excel_Connection_Broken,35.15
+test_012,Meeting_Requirements,Meeting_Requirements,2.2,Meeting_Requirements,3.988
+test_013,Meeting_Requirements,Meeting_Requirements,2.129,Meeting_Requirements,16.067
+test_014,Meeting_Requirements,Meeting_Requirements,2.201,Meeting_Requirements,28.185
+test_015,General_Tech_Support,General_Tech_Support,2.271,General_Tech_Support,18.139
+test_016,DB_Delete_Request,DB_Delete_Request,2.349,DB_Delete_Request,4.327

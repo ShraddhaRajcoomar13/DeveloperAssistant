@@ -1,15 +1,19 @@
 
-from email_classifier_rag import classify_with_openai
+from email_classifier_rag import classify_email
 from retrieve_context_rag import retrieve_similar_emails
 from project_matching_agent import match_projects
 from log_investigation_agent import investigate_issue
 from email_response_agent import draft_email_response
 
 
-def process_email(email, projects, logs_by_project):
+def process_email(email, projects, logs_by_project, provider="openai"):
     """
     Coordinates the email classification,
     project matching, investigation and response agents.
+
+    provider:
+        LLM provider for classification and reply drafting
+        (`openai` or `gemini`).
 
     logs_by_project:
         Dictionary containing logs for each project.
@@ -19,10 +23,11 @@ def process_email(email, projects, logs_by_project):
     # 1. Classify the incoming email
     examples = retrieve_similar_emails(email)
 
-    classification = classify_with_openai(
+    classification = classify_email(
         email,
         examples=examples,
-        use_rag=True
+        use_rag=True,
+        provider=provider
     )
 
     category = classification["category"]
@@ -43,7 +48,8 @@ def process_email(email, projects, logs_by_project):
                 email=email,
                 category=category,
                 investigation="No relevant project was identified.",
-                fix_status="No investigation performed."
+                fix_status="No investigation performed.",
+                provider=provider
             )
         }
 
@@ -53,7 +59,14 @@ def process_email(email, projects, logs_by_project):
     for match in matched_projects:
         project_name = match["name"]
 
-        project_details = projects[project_name]
+        # Registry entries carry a RemoteProjectAccess object used by the
+        # codebase investigator. The log investigation agent serialises its
+        # project metadata with json.dumps, so strip non-serialisable extras.
+        project_details = {
+            key: value
+            for key, value in projects[project_name].items()
+            if key != "access"
+        }
 
         project_logs = logs_by_project.get(
             project_name,
@@ -86,7 +99,8 @@ def process_email(email, projects, logs_by_project):
         email=email,
         category=category,
         investigation=investigation_context,
-        fix_status="Investigation completed. No automated code changes performed."
+        fix_status="Investigation completed. No automated code changes performed.",
+        provider=provider
     )
 
     return {

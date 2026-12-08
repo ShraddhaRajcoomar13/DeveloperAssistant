@@ -1,8 +1,9 @@
+from server_log_collector import collect_project_logs_via_api, format_for_agent
 
 from pathlib import Path
 
 from retrieve_context_rag import retrieve_similar_emails
-from email_classifier_rag import classify_with_openai
+from email_classifier_rag import classify_email
 
 from project_matching_agent import match_projects
 from log_investigation_agent import investigate_issue
@@ -17,6 +18,7 @@ from repair_orchestrator import run_repair_cycle
 from maintenance_reporting_agent import create_maintenance_report
 from email_response_agent import draft_email_response
 
+from project_access import RemoteProjectAccess
 
 def normalize_evaluation(evaluation):
     """Standardise the independent plan evaluation."""
@@ -193,8 +195,10 @@ def process_maintenance_email(
     logs_by_project,
     workspace_root,
     provider="openai",
-    approval_callback=None
+    approval_callback=None,
+    api_client=None
 ):
+    
     """
     Complete maintenance workflow.
 
@@ -231,10 +235,11 @@ def process_maintenance_email(
 
     print("\n[2/11] Classifying email...")
 
-    classification = classify_with_openai(
+    classification = classify_email(
         email,
         examples=similar_emails,
-        use_rag=True
+        use_rag=True,
+        provider=provider
     )
 
     category = classification["category"]
@@ -267,6 +272,47 @@ def process_maintenance_email(
         return workflow_results
 
     # --------------------------------------------------
+    # STEP 3b: Enrich logs from Production API (optional)
+    # --------------------------------------------------
+    #
+    # matched_projects is a LIST of dicts, each with "name".
+    # The full registry metadata (project_id, log_sources) lives
+    # in projects[project_name].
+
+    if api_client is not None:
+        for matched_project in matched_projects:
+            project_name = matched_project.get("name")
+            if not project_name:
+                continue
+
+            meta = projects.get(project_name) or {}
+            project_id = meta.get("project_id")
+            if not project_id:
+                continue  # Local project: keep on-disk logs.
+
+            try:
+                payload = collect_project_logs_via_api(
+                    api_client,
+                    project_id,
+                    sources=meta.get("log_sources") or [None],
+                )
+                log_text = format_for_agent(payload)
+                if not payload.get("complete", True):
+                    log_text = (
+                        "[EVIDENCE CAVEAT: the production log and "
+                        "dependency scan was incomplete "
+                        "(scan_limit_reached or unreadable_files). "
+                        "Do not assert 'healthy' status.]\n\n"
+                        + log_text
+                    )
+                logs_by_project[project_name] = log_text
+            except Exception as exc:
+                logs_by_project[project_name] = (
+                    f"[Production API log fetch failed for "
+                    f"{project_name}: {exc}]"
+                )
+
+    # --------------------------------------------------
     # PROCESS EACH MATCHED PROJECT
     # --------------------------------------------------
 
@@ -279,17 +325,48 @@ def process_maintenance_email(
         print("=" * 60)
 
         project = projects[project_name]
-        project_path = Path(project["location"]).resolve()
+        project_id = project.get("project_id")
+        is_remote = bool(project_id)
 
-        project_details = {
-            "name": project_name,
-            "location": str(project_path),
-            "description": project.get("description", "")
-        }
+        if is_remote and api_client is None:
+            raise ValueError(
+                f"Project {project_name} is registered as remote "
+                f"(project_id={project_id}) but no api_client was supplied."
+            )
+
+        project_access = None
+
+        if is_remote:
+            project_access = (
+                project.get("access")
+                or RemoteProjectAccess(api_client, project_id)
+            )
+            project_path = None
+            project_details = {
+                "name": project_name,
+                "location": "(remote project)",
+                "description": project.get("description", ""),
+                "project_id": project_id,
+                "remote": True,
+            }
+        else:
+            project_path = Path(project["location"]).resolve()
+            project_details = {
+                "name": project_name,
+                "location": str(project_path),
+                "description": project.get("description", ""),
+            }
+
+        # Only the codebase investigator needs the access object.
+        # Every other agent serialises `project` with json.dumps,
+        # so this dict must never be passed to them.
+        codebase_project = dict(project_details)
+        codebase_project["access"] = project_access
 
         project_result = {
             "project": project_name,
-            "status": "started"
+            "status": "started",
+            "remote": is_remote,
         }
 
         try:
@@ -301,6 +378,21 @@ def process_maintenance_email(
             print("\n[4/11] Investigating production logs...")
 
             logs = logs_by_project.get(project_name, "")
+
+            if is_remote and not logs:
+                payload = collect_project_logs_via_api(
+                    api_client,
+                    project_id,
+                    sources=project.get("log_sources") or [None],
+                )
+                logs = format_for_agent(payload)
+                if not payload["complete"]:
+                    logs = (
+                        "[EVIDENCE CAVEAT: the production log and dependency "
+                        "scan was incomplete (scan_limit_reached or unreadable_files). "
+                        "Do not assert 'healthy' status; state the limitation.]\n\n"
+                        + logs
+                    )
 
             log_investigation = investigate_issue(
                 email=email,
@@ -318,7 +410,7 @@ def process_maintenance_email(
             codebase_investigation = investigate_codebase(
                 email=email,
                 category=category,
-                project=project_details,
+                project=codebase_project,
                 logs=logs
             )
 
@@ -447,7 +539,23 @@ def process_maintenance_email(
                 "workspace_path": None
             }
 
-            if code_change_required and approved:
+            if is_remote:
+
+                workspace_result = {
+                    "status": "skipped",
+                    "workspace_path": None,
+                    "reason": (
+                        "Project is remote (Production File Access API). "
+                        "The API is read-only; no local copy can be created "
+                        "for isolated modification."
+                    ),
+                }
+                print(
+                    "Remote project detected. Isolated workspace creation "
+                    "is not applicable; the plan will be reported but not applied."
+                )
+
+            elif code_change_required and approved:
 
                 project_workspace_root = (
                     Path(workspace_root) / project_name
@@ -473,7 +581,26 @@ def process_maintenance_email(
 
             print("\n[9/11] Running implementation and tests...")
 
-            if (
+            if is_remote:
+
+                repair_result = {
+                    "status": "skipped",
+                    "reason": (
+                        "Project is remote. The production API is read-only, "
+                        "so code modification, isolated test execution and "
+                        "repair cycles are not applied. The approved plan "
+                        "should be implemented by a human operator with "
+                        "write access."
+                    ),
+                    "repair_attempts": 0,
+                    "test_history": [],
+                    "modification": {
+                        "status": "skipped",
+                        "files_modified": []
+                    }
+                }
+
+            elif (
                 code_change_required
                 and approved
                 and workspace_result.get("status") == "created"

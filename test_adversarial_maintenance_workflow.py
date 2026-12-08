@@ -63,7 +63,7 @@ class AdversarialWorkflowTests(unittest.TestCase):
             patch.object(workflow, "retrieve_similar_emails", return_value=[]),
             patch.object(
                 workflow,
-                "classify_with_openai",
+                "classify_email",
                 return_value={"category": "App_Logic_Change"}
             ),
             patch.object(

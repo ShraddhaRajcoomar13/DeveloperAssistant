@@ -34,25 +34,22 @@ from email_workflow import process_email
 from log_health_agent import check_all_projects_health, format_health_report_text
 from maintenance_workflow import process_maintenance_email
 
+from production_api_client import ProductionAPIClient
+from project_registry_client import load_workflow_projects
+from server_log_collector import collect_project_logs_via_api, format_for_agent
+
 CONFIG_PATH = Path("workflow_ui_config.json")
 
 DEFAULT_CONFIG = {
     "provider": "openai",
     "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14"),
     "gemini_model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-    "workspace_root": str(Path("./maintenance_workspaces").resolve()),
-    "projects": {
-        "Supplier_ETL": {
-            "location": str(Path("./sample_projects/Supplier_ETL").resolve()),
-            "description": "Processes daily supplier CSV feeds into staging tables.",
-        }
-    },
-    "logs_by_project": {
-        "Supplier_ETL": [
-            "2026-12-03 05:00:01 INFO Starting Supplier ETL job",
-            "2026-12-03 05:00:04 ERROR FileNotFoundError: supplier_feed_20261203.csv not found",
-        ]
-    },
+    "workspace_root": str(Path("./maintenance_workspace").resolve()),
+    "production_api_url": os.getenv("PRODUCTION_API_URL", "http://127.0.0.1:8800"),
+    # Populate projects from the production API (or load a config file that has
+    # them); an empty registry now returns no_project_match instead of raising.
+    "projects": {},
+    "logs_by_project": {},
 }
 
 SAMPLE_EMAIL = """Subject: Supplier ETL Job Failed
@@ -63,6 +60,83 @@ The supplier ETL job failed overnight and yesterday's pricing updates are missin
 
 Thanks,
 Operations"""
+
+
+def format_workflow_category(result):
+    """Category label for both triage and maintenance results."""
+    category = (
+        result.get("category")
+        or result.get("email_category")
+        or result.get("classification", {}).get("category")
+    )
+    return category or "—"
+
+
+def format_matched_projects(result):
+    """Render matched projects as names, whichever list shape the workflow used."""
+    matched = result.get("matched_projects") or result.get("projects")
+
+    if not matched:
+        return "—"
+
+    if isinstance(matched, dict):
+        return ", ".join(str(name) for name in matched) or "—"
+
+    if isinstance(matched, list):
+        names = [
+            item.get("name") if isinstance(item, dict) else str(item)
+            for item in matched
+        ]
+        return ", ".join(str(name) for name in names if name) or "—"
+
+    return str(matched)
+
+
+def format_draft(draft):
+    """Render one drafted reply (`subject` + `response`/`body`)."""
+    if isinstance(draft, dict) and draft:
+        subject = draft.get("subject", "")
+        body = (
+            draft.get("body")
+            or draft.get("response")
+            or json.dumps(draft, indent=2)
+        )
+        return f"Subject: {subject}\n\n{body}" if subject else body
+
+    if isinstance(draft, str):
+        return draft
+
+    return ""
+
+
+def format_workflow_draft(result):
+    """Draft pane text for triage (`email_response`) or maintenance (`email_responses`)."""
+    blocks = []
+
+    single = result.get("email_response")
+    if single:
+        blocks.append(format_draft(single))
+
+    for item in result.get("email_responses") or []:
+        if not isinstance(item, dict):
+            continue
+        text = format_draft(item.get("response"))
+        if not text:
+            continue
+        project = item.get("project")
+        blocks.append(f"--- {project} ---\n\n{text}" if project else text)
+
+    blocks = [block for block in blocks if block]
+    if blocks:
+        return "\n\n".join(blocks)
+
+    if str(result.get("status", "")).lower() == "no_project_match":
+        return (
+            result.get("reason")
+            or "No relevant project was matched, so no reply was drafted."
+        )
+
+    return json.dumps(result, indent=2, default=str)
 
 STYLESHEET = """
 QMainWindow, QWidget {
@@ -236,20 +310,127 @@ class LogHealthWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, projects: dict, logs_by_project: dict, provider: str):
+    def __init__(
+        self,
+        projects: dict,
+        logs_by_project: dict,
+        provider: str,
+        api_url: str | None = None,
+        api_key: str | None = None,
+    ):
         super().__init__()
         self.projects = projects
         self.logs_by_project = logs_by_project
         self.provider = provider
+        self.api_url = api_url
+        self.api_key = api_key
 
     def run(self):
+        api_client = None
         try:
+            logs_by_project = dict(self.logs_by_project)
+
+            if self.api_url and self.api_key:
+                try:
+                    api_client = ProductionAPIClient(
+                        base_url=self.api_url,
+                        api_key=self.api_key,
+                    )
+                except Exception:
+                    api_client = None
+
+            if api_client is not None:
+                for name, meta in self.projects.items():
+                    pid = meta.get("project_id")
+                    if not pid:
+                        continue
+                    if logs_by_project.get(name):
+                        continue
+                    try:
+                        payload = collect_project_logs_via_api(
+                            api_client,
+                            pid,
+                            sources=meta.get("log_sources") or [None],
+                        )
+                        logs_by_project[name] = format_for_agent(payload)
+                    except Exception as exc:
+                        logs_by_project[name] = (
+                            f"[Production API log fetch failed: {exc}]"
+                        )
+
             report = check_all_projects_health(
                 projects=self.projects,
-                logs_by_project=self.logs_by_project,
+                logs_by_project=logs_by_project,
                 provider=self.provider,
             )
             self.finished.emit(report)
+        except Exception:
+            self.failed.emit(traceback.format_exc())
+        finally:
+            if api_client is not None:
+                try:
+                    api_client.close()
+                except Exception:
+                    pass
+
+
+class ApiTestWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, base_url: str, api_key: str):
+        super().__init__()
+        self.base_url = base_url
+        self.api_key = api_key
+
+    def run(self):
+        try:
+            with ProductionAPIClient(
+                base_url=self.base_url, api_key=self.api_key
+            ) as api:
+                health = api.health()
+                whoami = api.whoami()
+                projects = api.get_projects()
+            self.finished.emit({
+                "health": health,
+                "whoami": whoami,
+                "project_count": len(projects),
+                "available_project_count": sum(
+                    1 for p in projects if p.get("available")
+                ),
+                "projects": [
+                    {
+                        "id": p.get("id"),
+                        "name": p.get("name"),
+                        "available": p.get("available"),
+                    }
+                    for p in projects
+                ],
+            })
+        except Exception:
+            self.failed.emit(traceback.format_exc())
+
+
+class ApiProjectsWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, base_url: str, api_key: str):
+        super().__init__()
+        self.base_url = base_url
+        self.api_key = api_key
+
+    def run(self):
+        try:
+            with ProductionAPIClient(
+                base_url=self.base_url, api_key=self.api_key
+            ) as api:
+                projects = load_workflow_projects(api)
+            cleaned = {
+                name: {k: v for k, v in meta.items() if k != "access"}
+                for name, meta in projects.items()
+            }
+            self.finished.emit(cleaned)
         except Exception:
             self.failed.emit(traceback.format_exc())
 
@@ -267,6 +448,8 @@ class WorkflowWorker(QObject):
         logs_by_project: dict,
         workspace_root: str,
         provider: str,
+        api_url: str | None = None,
+        api_key: str | None = None,
     ):
         super().__init__()
         self.mode = mode
@@ -275,6 +458,8 @@ class WorkflowWorker(QObject):
         self.logs_by_project = logs_by_project
         self.workspace_root = workspace_root
         self.provider = provider
+        self.api_url = api_url
+        self.api_key = api_key
         self._approval_event = threading.Event()
         self._approval_result = False
 
@@ -282,19 +467,40 @@ class WorkflowWorker(QObject):
         self._approval_result = approved
         self._approval_event.set()
 
-    def _approval_callback(self, project_name: str, maintenance_plan: dict, plan_evaluation: dict) -> bool:
+    def _approval_callback(
+        self,
+        project_name: str,
+        maintenance_plan: dict,
+        plan_evaluation: dict,
+    ) -> bool:
         self._approval_event.clear()
-        self.approval_requested.emit(project_name, maintenance_plan, plan_evaluation)
+        self.approval_requested.emit(
+            project_name, maintenance_plan, plan_evaluation
+        )
         self._approval_event.wait()
         return self._approval_result
 
-    def run(self):
+    def _build_api_client(self):
+        if not self.api_url or not self.api_key:
+            return None
         try:
+            return ProductionAPIClient(
+                base_url=self.api_url, api_key=self.api_key
+            )
+        except Exception:
+            return None
+
+    def run(self):
+        api_client = None
+        try:
+            api_client = self._build_api_client()
+
             if self.mode == "email":
                 result = process_email(
                     email=self.email,
                     projects=self.projects,
                     logs_by_project=self.logs_by_project,
+                    provider=self.provider,
                 )
             else:
                 result = process_maintenance_email(
@@ -304,10 +510,19 @@ class WorkflowWorker(QObject):
                     workspace_root=self.workspace_root,
                     provider=self.provider,
                     approval_callback=self._approval_callback,
+                    api_client=api_client,
                 )
-            self.finished.emit(result if isinstance(result, dict) else {"result": result})
+            self.finished.emit(
+                result if isinstance(result, dict) else {"result": result}
+            )
         except Exception:
             self.failed.emit(traceback.format_exc())
+        finally:
+            if api_client is not None:
+                try:
+                    api_client.close()
+                except Exception:
+                    pass
 
 
 class WorkflowStudio(QMainWindow):
@@ -321,6 +536,10 @@ class WorkflowStudio(QMainWindow):
         self.fetch_worker: EmailFetchWorker | None = None
         self.health_thread: QThread | None = None
         self.health_worker: LogHealthWorker | None = None
+        self.api_test_thread: QThread | None = None
+        self.api_test_worker: ApiTestWorker | None = None
+        self.api_load_thread: QThread | None = None
+        self.api_load_worker: ApiProjectsWorker | None = None
         self.fetched_emails: list[dict[str, Any]] = []
         self.last_result: dict[str, Any] = {}
 
@@ -338,7 +557,10 @@ class WorkflowStudio(QMainWindow):
         top_bar = QHBoxLayout()
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Email Triage (email_workflow.py)", "email")
-        self.mode_combo.addItem("Maintenance & Code Execution (maintenance_workflow.py)", "maintenance")
+        self.mode_combo.addItem(
+            "Maintenance & Code Execution (maintenance_workflow.py)",
+            "maintenance",
+        )
         self.mode_combo.setMinimumWidth(360)
 
         self.run_btn = QPushButton("Run Workflow")
@@ -349,7 +571,9 @@ class WorkflowStudio(QMainWindow):
         self.health_btn.clicked.connect(self._check_log_health)
 
         self.clear_btn = QPushButton("Reset Sample Email")
-        self.clear_btn.clicked.connect(lambda: self.email_input.setPlainText(SAMPLE_EMAIL))
+        self.clear_btn.clicked.connect(
+            lambda: self.email_input.setPlainText(SAMPLE_EMAIL)
+        )
 
         self.status_badge = QLabel("IDLE")
         self.status_badge.setObjectName("badgeIdle")
@@ -363,7 +587,7 @@ class WorkflowStudio(QMainWindow):
         top_bar.addWidget(self.status_badge)
         root.addLayout(top_bar)
 
-        # Main Tabs (Clean, non-crowded navigation)
+        # Main Tabs
         self.tabs = QTabWidget()
         root.addWidget(self.tabs)
 
@@ -408,9 +632,13 @@ class WorkflowStudio(QMainWindow):
         meta_row.addStretch()
         right_layout.addLayout(meta_row)
 
-        right_layout.addWidget(QLabel("Drafted Response / Action Summary (Editable):"))
+        right_layout.addWidget(
+            QLabel("Drafted Response / Action Summary (Editable):")
+        )
         self.response_output = QPlainTextEdit()
-        self.response_output.setPlaceholderText("Run a workflow to inspect or edit the drafted email response...")
+        self.response_output.setPlaceholderText(
+            "Run a workflow to inspect or edit the drafted email response..."
+        )
         right_layout.addWidget(self.response_output)
 
         copy_row = QHBoxLayout()
@@ -435,6 +663,11 @@ class WorkflowStudio(QMainWindow):
 
         self.provider_combo = QComboBox()
         self.provider_combo.addItems(["openai", "gemini"])
+        self.provider_combo.setToolTip(
+            "Used for email classification, reply drafting and log-health "
+            "reports. Maintenance reasoning agents (matching, investigation, "
+            "planning, evaluation, reporting, code changes) currently use OpenAI."
+        )
 
         self.openai_model_edit = QLineEdit()
         self.gemini_model_edit = QLineEdit()
@@ -451,6 +684,47 @@ class WorkflowStudio(QMainWindow):
         form.addRow("GEMINI_MODEL:", self.gemini_model_edit)
         form.addRow("Workspace Root:", ws_row)
         cfg_layout.addWidget(runtime_group)
+
+        # --- Production File Access API ---
+        api_group = QGroupBox(
+            "Production File Access API "
+            "(optional — enables remote project discovery and logs)"
+        )
+        api_form = QFormLayout(api_group)
+
+        self.api_url_edit = QLineEdit()
+        self.api_url_edit.setPlaceholderText("http://127.0.0.1:8800")
+
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText(
+            "Set PRODUCTION_API_KEY in .env, or type here (session-only)"
+        )
+
+        self.api_test_btn = QPushButton("Test Connection")
+        self.api_test_btn.clicked.connect(self._test_api_connection)
+        self.api_load_btn = QPushButton("Load Projects from API")
+        self.api_load_btn.clicked.connect(self._load_projects_from_api)
+
+        api_actions = QHBoxLayout()
+        api_actions.addWidget(self.api_test_btn)
+        api_actions.addWidget(self.api_load_btn)
+        api_actions.addStretch()
+
+        api_form.addRow("API URL:", self.api_url_edit)
+        api_form.addRow("API Key:", self.api_key_edit)
+        api_form.addRow("", api_actions)
+
+        api_hint = QLabel(
+            "<i>The API key is never written to the config file. "
+            "Set <code>PRODUCTION_API_KEY</code> in <code>.env</code> for "
+            "persistence, or type it here each session. The tunnel must be "
+            "running and forwarding port 8800 before you test.</i>"
+        )
+        api_hint.setWordWrap(True)
+        api_form.addRow("", api_hint)
+
+        cfg_layout.addWidget(api_group)
 
         json_splitter = QSplitter(Qt.Horizontal)
 
@@ -486,7 +760,10 @@ class WorkflowStudio(QMainWindow):
         inspect_layout = QVBoxLayout(inspect_tab)
         self.raw_json_output = QPlainTextEdit()
         self.raw_json_output.setReadOnly(True)
-        self.raw_json_output.setPlaceholderText("Full workflow return dictionary (plans, evaluations, workspace manifest, test results) appears here.")
+        self.raw_json_output.setPlaceholderText(
+            "Full workflow return dictionary (plans, evaluations, "
+            "workspace manifest, test results) appears here."
+        )
         inspect_layout.addWidget(self.raw_json_output)
         self.tabs.addTab(inspect_tab, "3. Full JSON Inspector")
 
@@ -495,7 +772,10 @@ class WorkflowStudio(QMainWindow):
         health_layout = QVBoxLayout(health_tab)
         self.health_output = QPlainTextEdit()
         self.health_output.setReadOnly(True)
-        self.health_output.setPlaceholderText("Click 'Check Log Health' to evaluate project logs and report health status per project.")
+        self.health_output.setPlaceholderText(
+            "Click 'Check Log Health' to evaluate project logs and report "
+            "health status per project."
+        )
         health_layout.addWidget(self.health_output)
         self.tabs.addTab(health_tab, "4. Log Health")
 
@@ -506,7 +786,11 @@ class WorkflowStudio(QMainWindow):
         self.status_badge.style().polish(self.status_badge)
 
     def _browse_workspace(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Maintenance Workspace Root", self.workspace_edit.text())
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Select Maintenance Workspace Root",
+            self.workspace_edit.text(),
+        )
         if folder:
             self.workspace_edit.setText(folder)
 
@@ -516,14 +800,27 @@ class WorkflowStudio(QMainWindow):
             try:
                 data.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
             except Exception as exc:
-                QMessageBox.warning(self, "Config Load Warning", f"Could not parse {CONFIG_PATH}:\n{exc}")
+                QMessageBox.warning(
+                    self,
+                    "Config Load Warning",
+                    f"Could not parse {CONFIG_PATH}:\n{exc}",
+                )
 
         self.provider_combo.setCurrentText(data.get("provider", "openai"))
         self.openai_model_edit.setText(data.get("openai_model", ""))
         self.gemini_model_edit.setText(data.get("gemini_model", ""))
         self.workspace_edit.setText(data.get("workspace_root", ""))
-        self.projects_edit.setPlainText(json.dumps(data.get("projects", {}), indent=2))
-        self.logs_edit.setPlainText(json.dumps(data.get("logs_by_project", {}), indent=2))
+        self.projects_edit.setPlainText(
+            json.dumps(data.get("projects", {}), indent=2)
+        )
+        self.logs_edit.setPlainText(
+            json.dumps(data.get("logs_by_project", {}), indent=2)
+        )
+        self.api_url_edit.setText(
+            data.get("production_api_url")
+            or os.getenv("PRODUCTION_API_URL", "http://127.0.0.1:8800")
+        )
+        self.api_key_edit.setText(os.getenv("PRODUCTION_API_KEY", ""))
         self._apply_env_vars()
 
     def _apply_env_vars(self):
@@ -531,13 +828,19 @@ class WorkflowStudio(QMainWindow):
             os.environ["OPENAI_MODEL"] = self.openai_model_edit.text().strip()
         if self.gemini_model_edit.text().strip():
             os.environ["GEMINI_MODEL"] = self.gemini_model_edit.text().strip()
+        if self.api_url_edit.text().strip():
+            os.environ["PRODUCTION_API_URL"] = self.api_url_edit.text().strip()
+        if self.api_key_edit.text().strip():
+            os.environ["PRODUCTION_API_KEY"] = self.api_key_edit.text().strip()
 
     def _save_config(self) -> bool:
         try:
             projects = json.loads(self.projects_edit.toPlainText())
             logs = json.loads(self.logs_edit.toPlainText())
         except json.JSONDecodeError as exc:
-            QMessageBox.critical(self, "Invalid JSON", f"Fix JSON formatting before saving:\n{exc}")
+            QMessageBox.critical(
+                self, "Invalid JSON", f"Fix JSON formatting before saving:\n{exc}"
+            )
             return False
 
         payload = {
@@ -547,18 +850,24 @@ class WorkflowStudio(QMainWindow):
             "workspace_root": self.workspace_edit.text().strip(),
             "projects": projects,
             "logs_by_project": logs,
+            "production_api_url": self.api_url_edit.text().strip(),
         }
+        # The API key is never written to disk.
         CONFIG_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         self._apply_env_vars()
         self._set_status("CONFIG SAVED", "badgeSuccess")
         return True
+
+    # --- Email fetch -----------------------------------------------------
 
     def _fetch_emails(self):
         self.fetch_btn.setEnabled(False)
         self._set_status("FETCHING EMAILS...", "badgeRunning")
 
         self.fetch_thread = QThread()
-        self.fetch_worker = EmailFetchWorker(days=self.days_combo.currentData(), max_items=25)
+        self.fetch_worker = EmailFetchWorker(
+            days=self.days_combo.currentData(), max_items=25
+        )
         self.fetch_worker.moveToThread(self.fetch_thread)
 
         self.fetch_thread.started.connect(self.fetch_worker.run)
@@ -608,8 +917,146 @@ class WorkflowStudio(QMainWindow):
         QMessageBox.warning(
             self,
             "Email Reader Error",
-            "Could not fetch emails from email_reader.py. Check Tab 3 for details or edit the email manually.",
+            "Could not fetch emails from email_reader.py. Check Tab 3 for "
+            "details or edit the email manually.",
         )
+
+    # --- Production API section -----------------------------------------
+
+    def _test_api_connection(self):
+        url = self.api_url_edit.text().strip()
+        key = self.api_key_edit.text().strip()
+        if not url or not key:
+            QMessageBox.warning(
+                self,
+                "Production API",
+                "Enter both the API URL and API key first.",
+            )
+            return
+
+        self.api_test_btn.setEnabled(False)
+        self._set_status("TESTING API...", "badgeRunning")
+
+        self.api_test_thread = QThread()
+        self.api_test_worker = ApiTestWorker(url, key)
+        self.api_test_worker.moveToThread(self.api_test_thread)
+
+        self.api_test_thread.started.connect(self.api_test_worker.run)
+        self.api_test_worker.finished.connect(self._on_api_test_finished)
+        self.api_test_worker.failed.connect(self._on_api_test_failed)
+        self.api_test_worker.finished.connect(self.api_test_thread.quit)
+        self.api_test_worker.failed.connect(self.api_test_thread.quit)
+        self.api_test_thread.finished.connect(self.api_test_thread.deleteLater)
+
+        self.api_test_thread.start()
+
+    def _on_api_test_finished(self, result: dict):
+        self.api_test_btn.setEnabled(True)
+        self._set_status("API OK", "badgeSuccess")
+        self.raw_json_output.setPlainText(
+            json.dumps(result, indent=2, default=str)
+        )
+
+        whoami = result.get("whoami", {}) or {}
+        agent_label = (
+            whoami.get("agent")
+            or whoami.get("name")
+            or whoami.get("agent_id")
+            or "(unknown)"
+        )
+        QMessageBox.information(
+            self,
+            "Production API",
+            f"Connection OK.\n\n"
+            f"Agent: {agent_label}\n"
+            f"Registered projects: {result.get('project_count', 0)} "
+            f"({result.get('available_project_count', 0)} available)\n\n"
+            "Full response is in Tab 3 (Full JSON Inspector).",
+        )
+
+    def _on_api_test_failed(self, error_trace: str):
+        self.api_test_btn.setEnabled(True)
+        self._set_status("API ERROR", "badgeError")
+        self.raw_json_output.setPlainText(error_trace)
+        QMessageBox.critical(
+            self,
+            "Production API",
+            "Connection test failed. See Tab 3 for the traceback.",
+        )
+
+    def _load_projects_from_api(self):
+        url = self.api_url_edit.text().strip()
+        key = self.api_key_edit.text().strip()
+        if not url or not key:
+            QMessageBox.warning(
+                self,
+                "Production API",
+                "Enter both the API URL and API key first.",
+            )
+            return
+
+        self.api_load_btn.setEnabled(False)
+        self._set_status("LOADING PROJECTS...", "badgeRunning")
+
+        self.api_load_thread = QThread()
+        self.api_load_worker = ApiProjectsWorker(url, key)
+        self.api_load_worker.moveToThread(self.api_load_thread)
+
+        self.api_load_thread.started.connect(self.api_load_worker.run)
+        self.api_load_worker.finished.connect(self._on_api_projects_loaded)
+        self.api_load_worker.failed.connect(self._on_api_projects_failed)
+        self.api_load_worker.finished.connect(self.api_load_thread.quit)
+        self.api_load_worker.failed.connect(self.api_load_thread.quit)
+        self.api_load_thread.finished.connect(self.api_load_thread.deleteLater)
+
+        self.api_load_thread.start()
+
+    def _on_api_projects_loaded(self, api_projects: dict):
+        self.api_load_btn.setEnabled(True)
+        self._set_status(f"LOADED {len(api_projects)} API PROJECTS", "badgeSuccess")
+
+        if not api_projects:
+            QMessageBox.warning(
+                self,
+                "Production API",
+                "The API returned 0 available projects. "
+                "The registry has not been changed.",
+            )
+            return
+
+        try:
+            current = json.loads(self.projects_edit.toPlainText() or "{}")
+        except json.JSONDecodeError:
+            current = {}
+
+        merged = dict(current)
+        for name, meta in api_projects.items():
+            entry = dict(meta)
+            # API-registered project: drop stale local location.
+            entry.pop("location", None)
+            merged[name] = entry
+
+        self.projects_edit.setPlainText(json.dumps(merged, indent=2))
+
+        QMessageBox.information(
+            self,
+            "Production API",
+            f"Loaded {len(api_projects)} project(s) into the registry.\n"
+            "Existing projects with the same name were replaced by the "
+            "API-registered versions (local paths removed).",
+        )
+
+    def _on_api_projects_failed(self, error_trace: str):
+        self.api_load_btn.setEnabled(True)
+        self._set_status("LOAD ERROR", "badgeError")
+        self.raw_json_output.setPlainText(error_trace)
+        QMessageBox.critical(
+            self,
+            "Production API",
+            "Loading projects failed. See Tab 3 for the traceback.",
+        )
+
+    # --- Log health ------------------------------------------------------
 
     def _check_log_health(self):
         if not self._save_config():
@@ -626,6 +1073,8 @@ class WorkflowStudio(QMainWindow):
             projects=projects,
             logs_by_project=logs_by_project,
             provider=self.provider_combo.currentText(),
+            api_url=self.api_url_edit.text().strip() or None,
+            api_key=self.api_key_edit.text().strip() or None,
         )
         self.health_worker.moveToThread(self.health_thread)
 
@@ -642,14 +1091,22 @@ class WorkflowStudio(QMainWindow):
         self.health_btn.setEnabled(True)
         self._set_status("HEALTH CHECK DONE", "badgeSuccess")
         self.health_output.setPlainText(format_health_report_text(report))
-        self.raw_json_output.setPlainText(json.dumps(report, indent=2, default=str))
+        self.raw_json_output.setPlainText(
+            json.dumps(report, indent=2, default=str)
+        )
         self.tabs.setCurrentWidget(self.health_output.parentWidget())
 
     def _on_log_health_failed(self, error_trace: str):
         self.health_btn.setEnabled(True)
         self._set_status("HEALTH CHECK ERROR", "badgeError")
         self.raw_json_output.setPlainText(error_trace)
-        QMessageBox.critical(self, "Log Health Error", "Log health check failed. See Tab 3 for the traceback.")
+        QMessageBox.critical(
+            self,
+            "Log Health Error",
+            "Log health check failed. See Tab 3 for the traceback.",
+        )
+
+    # --- Workflow --------------------------------------------------------
 
     def _run_workflow(self):
         if not self._save_config():
@@ -657,7 +1114,11 @@ class WorkflowStudio(QMainWindow):
 
         email_text = self.email_input.toPlainText().strip()
         if not email_text:
-            QMessageBox.warning(self, "Empty Email", "Please enter an email message to process.")
+            QMessageBox.warning(
+                self,
+                "Empty Email",
+                "Please enter an email message to process.",
+            )
             return
 
         projects = json.loads(self.projects_edit.toPlainText())
@@ -675,6 +1136,8 @@ class WorkflowStudio(QMainWindow):
             logs_by_project=logs_by_project,
             workspace_root=self.workspace_edit.text().strip(),
             provider=self.provider_combo.currentText(),
+            api_url=self.api_url_edit.text().strip() or None,
+            api_key=self.api_key_edit.text().strip() or None,
         )
         self.worker.moveToThread(self.thread)
 
@@ -688,7 +1151,9 @@ class WorkflowStudio(QMainWindow):
 
         self.thread.start()
 
-    def _handle_approval_prompt(self, project_name: str, plan: dict, evaluation: dict):
+    def _handle_approval_prompt(
+        self, project_name: str, plan: dict, evaluation: dict
+    ):
         dialog = ApprovalDialog(project_name, plan, evaluation, self)
         approved = dialog.exec() == QDialog.Accepted
         if self.worker:
@@ -696,33 +1161,38 @@ class WorkflowStudio(QMainWindow):
 
     def _on_workflow_finished(self, result: dict):
         self.run_btn.setEnabled(True)
-        self._set_status("COMPLETED", "badgeSuccess")
+        workflow_status = str(result.get("status", "")).lower()
+        if workflow_status == "failed":
+            self._set_status("FAILED", "badgeError")
+        elif workflow_status in {"no_project_match", "partially_completed"}:
+            self._set_status(
+                workflow_status.replace("_", " ").upper(), "badgeIdle"
+            )
+        else:
+            self._set_status("COMPLETED", "badgeSuccess")
         self.last_result = result
 
-        self.raw_json_output.setPlainText(json.dumps(result, indent=2, default=str))
+        self.raw_json_output.setPlainText(
+            json.dumps(result, indent=2, default=str)
+        )
 
-        category = result.get("category") or result.get("classification", {}).get("category", "—")
-        matched = result.get("matched_projects") or result.get("projects") or "—"
+        category = format_workflow_category(result)
+        matched = format_matched_projects(result)
         self.category_label.setText(f"<b>Category:</b> {category}")
         self.project_label.setText(f"<b>Matched Project(s):</b> {matched}")
 
-        draft_obj = result.get("email_response", {})
-        if isinstance(draft_obj, dict) and draft_obj:
-            subject = draft_obj.get("subject", "")
-            body = draft_obj.get("body") or draft_obj.get("response") or json.dumps(draft_obj, indent=2)
-            formatted = f"Subject: {subject}\n\n{body}" if subject else body
-        elif isinstance(draft_obj, str):
-            formatted = draft_obj
-        else:
-            formatted = json.dumps(result, indent=2, default=str)
-
-        self.response_output.setPlainText(formatted)
+        self.response_output.setPlainText(format_workflow_draft(result))
 
     def _on_workflow_failed(self, error_trace: str):
         self.run_btn.setEnabled(True)
         self._set_status("ERROR", "badgeError")
         self.raw_json_output.setPlainText(error_trace)
-        QMessageBox.critical(self, "Workflow Error", "Execution failed. Check Tab 3 (Full JSON Inspector) for the traceback.")
+        QMessageBox.critical(
+            self,
+            "Workflow Error",
+            "Execution failed. Check Tab 3 (Full JSON Inspector) for the "
+            "traceback.",
+        )
 
     def _copy_response(self):
         QApplication.clipboard().setText(self.response_output.toPlainText())

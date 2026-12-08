@@ -33,7 +33,13 @@ Rules:
 def match_projects(email, projects):
 
     if not projects:
-        raise ValueError("Project list cannot be empty.")
+        # An unconfigured/empty registry is a "nothing matched" case, not an
+        # error: both workflows already handle an empty matched list.
+        return {
+            "matched_projects": [],
+            "project_details": {},
+            "status": "no_match"
+        }
 
     project_information = {
         name: {

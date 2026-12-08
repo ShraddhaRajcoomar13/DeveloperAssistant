@@ -6,6 +6,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from project_access import ProjectAccessError
+
 load_dotenv()
 
 OPENAI_MODEL = os.getenv(
@@ -57,11 +59,15 @@ INVESTIGATION RULES:
 - Report when additional investigation is necessary.
 """
 
-
 def read_repository_map(project_path):
     """
     Read the existing REPO_MAP.md.
+
+    Accepts either a local path (str/Path) or a project access object
+    that exposes read_repository_map().
     """
+    if hasattr(project_path, "read_repository_map"):
+        return project_path.read_repository_map()
 
     map_path = Path(project_path) / "REPO_MAP.md"
 
@@ -76,15 +82,33 @@ def read_repository_map(project_path):
     )
 
 
+
+
+
 def read_source_file(project_path, relative_path):
     """
     Read an individual source file discovered through the map.
+
+    Accepts either a local path (str/Path) or a project access object
+    that exposes read_source_file(relative_path, max_bytes=...).
     """
+    if hasattr(project_path, "read_source_file"):
+        if not str(relative_path).endswith(".py"):
+            raise ValueError("Only Python source files are supported.")
+
+        content = project_path.read_source_file(
+            relative_path,
+            max_bytes=MAX_SOURCE_CHARS * 4,
+        )
+
+        if len(content) > MAX_SOURCE_CHARS:
+            raise ValueError("Source file exceeds inspection size limit.")
+
+        return content
 
     root = Path(project_path).resolve()
     target = (root / relative_path).resolve()
 
-    # Prevent paths escaping the project directory.
     if not target.is_relative_to(root):
         raise ValueError("Source path outside project directory.")
 
@@ -103,6 +127,7 @@ def read_source_file(project_path, relative_path):
     )
 
 
+
 def investigate_codebase(
     email,
     category,
@@ -113,12 +138,16 @@ def investigate_codebase(
     """
     Investigate an issue using recursive repository discovery.
 
-    The model requests individual source files through
-    structured tool calls. Python reads those files and
-    returns their contents for further investigation.
+    Project may be local (project["location"]) or remote
+    (project["access"] exposing read_repository_map / read_source_file).
     """
 
-    project_path = project["location"]
+    project_access = project.get("access")
+
+    if project_access is not None:
+        project_path = project_access
+    else:
+        project_path = project["location"]
 
     repo_map = read_repository_map(project_path)
 
@@ -235,7 +264,7 @@ When finished, provide an evidence-based investigation.
 
                     result = content
 
-                except (OSError, ValueError) as exc:
+                except (OSError, ValueError, ProjectAccessError) as exc:
                     result = f"Inspection failed: {exc}"
 
             tool_outputs.append({

@@ -8,6 +8,11 @@ from pathlib import Path
 MAX_REPAIR_ATTEMPTS = 3
 DEFAULT_TIMEOUT = 300
 
+# pytest exit codes: 0 = all tests passed, 5 = no tests were collected.
+# A workspace with nothing to run is not a failing workspace.
+PASSING_RETURN_CODES = {0, 5}
+NO_TESTS_RETURN_CODE = 5
+
 
 def run_tests(
     workspace_path,
@@ -52,12 +57,14 @@ def run_tests(
             shell=False
         )
 
-        passed = process.returncode == 0
+        passed = process.returncode in PASSING_RETURN_CODES
+        no_tests = process.returncode == NO_TESTS_RETURN_CODE
 
         return {
             "status": "passed" if passed else "failed",
             "attempt": attempt,
             "return_code": process.returncode,
+            "no_tests": no_tests,
             "stdout": process.stdout,
             "stderr": process.stderr,
             "failure_details": (
@@ -76,6 +83,7 @@ def run_tests(
             "status": "timeout",
             "attempt": attempt,
             "return_code": None,
+            "no_tests": False,
             "stdout": error.stdout or "",
             "stderr": error.stderr or "",
             "failure_details": (
@@ -93,6 +101,7 @@ def run_tests(
             "status": "error",
             "attempt": attempt,
             "return_code": None,
+            "no_tests": False,
             "stdout": "",
             "stderr": str(error),
             "failure_details": str(error),

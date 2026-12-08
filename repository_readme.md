@@ -62,9 +62,17 @@ An AI-assisted email triage, log investigation, and gated software maintenance p
 
 2. **Install dependencies:**
    ```bash
-   pip install openai google-genai chromadb PySide6 pytest
+   # Runtime packages, bounded to compatible majors:
+   pip install -r requirements.txt
+
+   # Add the test runner for development:
+   pip install -r requirements-dev.txt
+
+   # Reproducible, fully pinned set (runtime + tests):
+   pip install -r requirements.lock.txt
    ```
-   *(If connecting Classic Outlook on Windows in `email_reader.py`, also install `pywin32`.)*
+   `requirements.txt` lists only the direct runtime dependencies; `requirements.lock.txt` is the
+   resolved transitive closure at known-good versions. Regenerate both after changing a dependency.
 
 3. **Set environment variables:**
    ```bash
@@ -75,6 +83,10 @@ An AI-assisted email triage, log investigation, and gated software maintenance p
    # Optional model overrides
    $env:OPENAI_MODEL="gpt-4.1-mini-2025-04-14"
    $env:GEMINI_MODEL="gemini-3.8-flash"
+
+   # Log-health report recipients (or put these in .env, which is git-ignored)
+   $env:REPORT_EMAIL_TO="team@example.com"
+   $env:REPORT_EMAIL_BCC=""
    ```
 
 4. **Ingest RAG training data (if using retrieval):**
@@ -94,7 +106,7 @@ python workflow_studio.py
 
 ### Top Action Bar
 * **Workflow Selector:** Switch between **Email Triage (`email_workflow.py`)** and **Maintenance & Code Execution (`maintenance_workflow.py`)**.
-* **Run Workflow:** Saves current settings to `workflow_ui_config.json` and runs the chosen workflow on a background `QThread`.
+* **Run Workflow:** Saves current settings to `workflow_ui_config.json` (git-ignored; copy `workflow_ui_config.example.json` to start) and runs the chosen workflow on a background `QThread`.
 * **Check Log Health:** Collects logs per project and generates a health report in **Tab 4 (`4. Log Health`)**.
 * **Reset Sample Email:** Restores the built-in sample email in the editor.
 
@@ -120,6 +132,9 @@ python -c "from pathlib import Path; from repo_map import build_repo_map; build_
 
 ### Run Test Suites
 ```bash
+# Full collectable suite (no live API calls)
+python -m pytest -q --ignore=test_code_modification_real.py
+
 # Adversarial & security gate tests
 python -m unittest test_adversarial_maintenance_workflow.py
 pytest test_code_modification_security.py
@@ -130,4 +145,11 @@ python -c "import test_isolated_workspace_manager as t; t.main()"
 python -c "import test_automated_test_runner as t; t.main()"
 python -c "import test_code_modification_agent as t; t.main()"
 python -c "import test_repair_orchestrator as t; t.main()"
+```
+
+### Live end-to-end check
+```bash
+# Real API calls for every integration; sends one email unless --no-email
+python e2e_smoke.py
+python e2e_smoke.py --no-email --no-maintenance
 ```
