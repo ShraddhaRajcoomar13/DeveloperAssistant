@@ -1,0 +1,43 @@
+# Secrets
+.env
+.env.*
+!.env.example
+mailbox_tokens/
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Generated / runtime
+maintenance_workspace/
+maintenance_workspaces/
+log_health_reports/
+log_health_state.json
+log_health_reporter.log
+*.log
+dummy.pdf
+
+# Vector store (rebuildable via rag_prep/)
+embeddings/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# git filter-branch scratch space
+.git-rewrite/
+
+# Local UI settings (copy workflow_ui_config.example.json to start)
+workflow_ui_config.json

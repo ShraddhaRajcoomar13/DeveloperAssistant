@@ -1,0 +1,33 @@
+# Runtime dependencies for the email triage / maintenance platform.
+#
+# Install:
+#   python -m venv .venv
+#   .venv\Scripts\pip install -r requirements.txt        (Windows)
+#   .venv/bin/pip install -r requirements.txt            (macOS/Linux)
+#
+# For the test suite add:  pip install -r requirements-dev.txt
+# Exact versions known to work here:  requirements.lock.txt
+#
+# Versions are bounded to the next major release, not pinned; regenerate the
+# lockfile after upgrading.
+
+openai>=2.54,<3
+google-genai>=2.34,<3
+python-dotenv>=1.2,<2
+chromadb>=1.5.9,<2
+requests>=2.34,<3
+reportlab>=5.1,<6
+O365>=2.1,<3
+PySide6>=6.12,<7
+
+# RAG evaluation (rag_prep/evaluate_no_rag.py, invoked by rag_maintenance.py).
+scikit-learn>=1.9,<2
+
+# Excel workbook introspection and modification (excel_map.py, excel_*.py).
+openpyxl>=3.1,<4
+pandas>=2.0,<3
+
+# MSSQL data pull (excel_db_pull.py). Requires an ODBC driver on the host:
+#   Windows: "ODBC Driver 18 for SQL Server" (free from Microsoft)
+#   Linux:   apt install msodbcsql18  /  yum install msodbcsql18
+pyodbc>=5.0,<6

@@ -1,0 +1,32 @@
+{
+  "provider": "openai",
+  "openai_model": "gpt-4.1-mini-2025-04-14",
+  "gemini_model": "gemini-3.8-flash",
+  "workspace_root": "./maintenance_workspace",
+  "projects": {
+    "project_a": {
+      "description": "Example ETL project",
+      "keywords": [
+        "etl",
+        "sales"
+      ],
+      "log_sources": [
+        "app"
+      ],
+      "project_id": "project_a"
+    },
+    "project_b": {
+      "description": "Example monitoring project",
+      "keywords": [
+        "monitor",
+        "watcher"
+      ],
+      "log_sources": [
+        "logs"
+      ],
+      "project_id": "project_b"
+    }
+  },
+  "logs_by_project": {},
+  "production_api_url": "http://127.0.0.1:8800"
+}

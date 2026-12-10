@@ -1,0 +1,34 @@
+{
+  "_comment": "Read-only MSSQL connections for the Excel data-pull tool. Never put live passwords here — use env vars. See excel_db_pull.py for schema.",
+  "connections": {
+    "example_erp": {
+      "enabled": false,
+      "description": "Example: ERP read-only replica. Enable and fill in server/database to use.",
+      "driver": "ODBC Driver 18 for SQL Server",
+      "server": "erp-replica.corp.local",
+      "database": "ERP",
+      "auth": "windows",
+      "encrypt": "yes",
+      "trust_server_certificate": "no",
+      "readonly": true,
+      "max_rows": 5000,
+      "hard_max_rows": 50000,
+      "timeout_seconds": 30
+    },
+    "example_erp_sql_auth": {
+      "enabled": false,
+      "description": "Example: SQL auth variant — requires ERP_DB_USER / ERP_DB_PASSWORD env vars.",
+      "driver": "ODBC Driver 18 for SQL Server",
+      "server": "erp-replica.corp.local",
+      "database": "ERP",
+      "auth": "sql",
+      "username_env": "ERP_DB_USER",
+      "password_env": "ERP_DB_PASSWORD",
+      "encrypt": "yes",
+      "trust_server_certificate": "yes",
+      "readonly": true,
+      "max_rows": 5000,
+      "timeout_seconds": 30
+    }
+  }
+}
